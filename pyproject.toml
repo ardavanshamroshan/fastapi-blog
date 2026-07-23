@@ -17,3 +17,8 @@ dependencies = [
 
 [tool.uv.sources]
 pydd = { path = "../pydd" }
+
+# Runtime inject from `import pydd` is invisible to Ruff (F821).
+[tool.ruff]
+builtins = ["dd", "dump"]
+
