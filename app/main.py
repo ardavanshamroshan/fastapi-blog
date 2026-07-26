@@ -1,20 +1,23 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request, status
+from fastapi.exception_handlers import (
+    http_exception_handler,
+    request_validation_exception_handler,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.responses import JSONResponse, Response
+from starlette.middleware.sessions import SessionMiddleware
+from starlette.responses import Response
 
 import app.models  # noqa: F401
+from app.repositories.user_repository import UserRepository
 from config.config import ConflictError, NotFoundError, settings, templates
-from config.database import engine, Base
-from routers.api import posts, users
+from config.database import AsyncSessionLocal, Base, engine
 from routers import web
-from contextlib import asynccontextmanager
-from fastapi.exception_handlers import (
-    http_exception_handler,
-    request_validation_exception_handler
-)
+from routers.api import auth, posts, users
 
 
 def _is_api_request(request: Request) -> bool:
@@ -68,6 +71,29 @@ def create_app() -> FastAPI:
         lifespan=lifespan
     )
 
+    @app.middleware("http")
+    async def load_session_user(request: Request, call_next):
+        request.state.user = None
+        user_id = request.session.get("user_id")
+        if user_id is not None:
+            async with AsyncSessionLocal() as db:
+                user = await UserRepository(db).get_by_id(user_id)
+                if user is None:
+                    request.session.clear()
+                else:
+                    request.state.user = user
+        return await call_next(request)
+
+    # LAST — must wrap load_session_user
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.secret_key.get_secret_value(),
+        session_cookie="session",
+        max_age=60 * 60 * 24 * 14,
+        same_site="lax",
+        https_only=False,
+    )
+
     app.mount(
         settings.static_url_prefix,
         StaticFiles(directory=str(settings.static_dir)),
@@ -80,6 +106,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(web.router)
+    app.include_router(auth.router)
     app.include_router(users.router)
     app.include_router(posts.router)
 
@@ -132,7 +159,7 @@ def create_app() -> FastAPI:
             )
 
         message = ', '.join(error['msg'] for error in exception.errors())
-        
+
         return _error_page(request, status.HTTP_422_UNPROCESSABLE_ENTITY, message)
 
     return app

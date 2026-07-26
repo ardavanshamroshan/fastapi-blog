@@ -3,11 +3,11 @@ from typing import Any
 from fastapi import status
 from fastapi.exceptions import HTTPException
 
-from config.config import NotFoundError
 from app.models.post import Post
 from app.repositories.post_repository import PostRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.post import PostCreate, PostUpdate
+from config.config import NotFoundError
 
 
 class PostService:
@@ -70,5 +70,11 @@ class PostService:
 
         if post is None:
             raise NotFoundError('Post', post_id)
+
+        if post.user_id != post.user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail='You are not allowed to update this post',
+            )
 
         await self._repository.delete(post)

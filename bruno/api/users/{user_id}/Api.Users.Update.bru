@@ -1,0 +1,24 @@
+meta {
+  name: Api.Users.Update
+  type: http-request
+  seq: 2
+}
+
+http {
+  method: PUT
+  url: {{baseUrl}}/api/users/:user_id
+  body: json
+  auth: inherit
+}
+
+params:path {
+  user_id: 
+}
+
+body:json {
+  {
+    "username": "",
+    "email": "",
+    "image_file": ""
+  }
+}

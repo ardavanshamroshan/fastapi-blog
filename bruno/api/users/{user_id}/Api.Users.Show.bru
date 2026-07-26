@@ -1,0 +1,16 @@
+meta {
+  name: Api.Users.Show
+  type: http-request
+  seq: 1
+}
+
+http {
+  method: GET
+  url: {{baseUrl}}/api/users/:user_id
+  body: none
+  auth: inherit
+}
+
+params:path {
+  user_id: 
+}

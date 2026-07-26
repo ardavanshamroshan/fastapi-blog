@@ -1,7 +1,8 @@
 from pathlib import Path
 
+from fastapi import Request
 from fastapi.templating import Jinja2Templates
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -28,16 +29,34 @@ class Settings(BaseSettings):
     )
 
     app_name: str = Field(validation_alias='APP_NAME')
-    database_url: str = Field(validation_alias='DATABASE_URL')
-    static_url_prefix: str = Field(validation_alias='STATIC_URL_PREFIX')
-    storage_url_prefix: str = Field(validation_alias='STORAGE_URL_PREFIX')
-    templates_dir: Path = Field(validation_alias='TEMPLATES_DIR')
-    static_dir: Path = Field(validation_alias='STATIC_DIR')
-    storage_dir: Path = Field(validation_alias='STORAGE_DIR')
+    secret_key: SecretStr = Field(validation_alias='SECRET_KEY')
+    algorithm: str = Field(validation_alias='ALGORITHM', default='HS256')
+    access_token_expire_minutes: int = Field(
+        validation_alias='ACCESS_TOKEN_EXPIRE_MINUTES', default=30)
+    database_url: str = Field(
+        validation_alias='DATABASE_URL', default='sqlite:///./blog.db')
+    static_url_prefix: str = Field(
+        validation_alias='STATIC_URL_PREFIX', default='/static')
+    storage_url_prefix: str = Field(
+        validation_alias='STORAGE_URL_PREFIX', default='/media')
+    templates_dir: Path = Field(
+        validation_alias='TEMPLATES_DIR', default='templates')
+    static_dir: Path = Field(validation_alias='STATIC_DIR', default='static')
+    storage_dir: Path = Field(
+        validation_alias='STORAGE_DIR', default='storage')
 
 
 settings = Settings()
 settings.templates_dir = BASE_DIR / settings.templates_dir
 settings.static_dir = BASE_DIR / settings.static_dir
 settings.storage_dir = BASE_DIR / settings.storage_dir
-templates = Jinja2Templates(directory=str(settings.templates_dir))
+
+
+def auth_context(request: Request) -> dict:
+    return {"user": getattr(request.state, "user", None)}
+
+
+templates = Jinja2Templates(
+    directory=str(settings.templates_dir),
+    context_processors=[auth_context],
+)

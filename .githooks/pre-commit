@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Regenerate Bruno docs when API surface files change.
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+relevant=0
+while IFS= read -r file; do
+  case "$file" in
+    routers/*|app/schemas/*|app/main.py|config/auth.py|config/config.py|main.py)
+      relevant=1
+      break
+      ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR)
+
+if [[ "$relevant" -eq 0 ]]; then
+  exit 0
+fi
+
+echo "[pre-commit] API files staged → sync Bruno docs"
+bash scripts/sync_bruno.sh
+
+git add docs/openapi.json bruno
+echo "[pre-commit] docs/openapi.json + bruno/ staged"

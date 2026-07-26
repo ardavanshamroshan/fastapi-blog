@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Ensure Bruno docs match OpenAPI before push.
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+echo "[pre-push] Sync Bruno docs from OpenAPI"
+bash scripts/sync_bruno.sh
+
+if ! git diff --quiet -- docs/openapi.json bruno; then
+  echo ""
+  echo "ERROR: Bruno docs changed. Commit them, then push again:"
+  echo "  git add docs/openapi.json bruno"
+  echo "  git commit -m \"docs: sync Bruno from OpenAPI\""
+  echo "  git push"
+  exit 1
+fi
+
+echo "[pre-push] Bruno docs up to date"

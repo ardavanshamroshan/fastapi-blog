@@ -1,0 +1,65 @@
+{% extends "layouts/base.html" %}
+
+{% block title %}{{ title }} — FastAPI Blog{% endblock title %}
+{% block og_title %}{{ title }} — FastAPI Blog{% endblock og_title %}
+
+{% block main %}
+<div class="mx-auto flex w-full max-w-md flex-col justify-center py-6 sm:py-12">
+  <div class="mb-8 space-y-2 text-center">
+    <a
+      href="{{ url_for('home.index') }}"
+      class="mx-auto mb-4 flex size-10 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground"
+      >B</a
+    >
+    <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Welcome back</h1>
+    <p class="text-sm text-muted-foreground">
+      Log in to continue to your account.
+    </p>
+  </div>
+
+  <div class="card">
+    <form class="card-content space-y-5 py-6" method="POST" action="{{ url_for('auth.login') }}">
+      <div class="space-y-2">
+        <label for="login-username" class="form-label">Username or email</label>
+        <input
+          id="login-username"
+          name="username"
+          type="text"
+          class="input"
+          placeholder="you@example.com"
+          autocomplete="username"
+          required
+        />
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <label for="login-password" class="form-label">Password</label>
+        </div>
+        <input
+          id="login-password"
+          name="password"
+          type="password"
+          class="input"
+          placeholder="••••••••"
+          autocomplete="current-password"
+          minlength="8"
+          maxlength="16"
+          required
+        />
+      </div>
+
+      <button type="submit" class="btn btn-default w-full">Log in</button>
+    </form>
+  </div>
+
+  <p class="mt-6 text-center text-sm text-muted-foreground">
+    No account?
+    <a
+      href="{{ url_for('auth.register') }}"
+      class="font-medium text-foreground underline-offset-4 hover:underline"
+      >Sign up</a
+    >
+  </p>
+</div>
+{% endblock main %}

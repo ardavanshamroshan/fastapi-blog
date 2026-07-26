@@ -1,0 +1,24 @@
+meta {
+  name: Api.Posts.Update
+  type: http-request
+  seq: 2
+}
+
+http {
+  method: PUT
+  url: {{baseUrl}}/api/posts/:post_id
+  body: json
+  auth: inherit
+}
+
+params:path {
+  post_id: 
+}
+
+body:json {
+  {
+    "title": "",
+    "content": "",
+    "user_id": ""
+  }
+}

@@ -1,0 +1,13 @@
+meta {
+  name: Api.Auth.Logout
+  type: http-request
+  seq: 1
+}
+
+http {
+  method: POST
+  url: {{baseUrl}}/api/auth/logout
+  body: none
+  auth: inherit
+}
+

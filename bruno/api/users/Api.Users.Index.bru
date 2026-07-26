@@ -1,0 +1,12 @@
+meta {
+  name: Api.Users.Index
+  type: http-request
+  seq: 1
+}
+
+http {
+  method: GET
+  url: {{baseUrl}}/api/users/
+  body: none
+  auth: inherit
+}

@@ -1,0 +1,20 @@
+meta {
+  name: Api.Posts.Store
+  type: http-request
+  seq: 2
+}
+
+http {
+  method: POST
+  url: {{baseUrl}}/api/posts/
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "title": "",
+    "content": "",
+    "user_id": 0
+  }
+}

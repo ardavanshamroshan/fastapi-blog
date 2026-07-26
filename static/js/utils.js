@@ -1,7 +1,8 @@
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
   initMobileNav();
-  initThemeMenu();
+  initDropdown('theme-menu-trigger', 'theme-menu');
+  initDropdown('user-menu-trigger', 'user-menu');
 });
 
 function initTheme() {
@@ -46,23 +47,38 @@ function initMobileNav() {
   });
 }
 
-function initThemeMenu() {
-  const trigger = document.getElementById('theme-menu-trigger');
-  const menu = document.getElementById('theme-menu');
+function initDropdown(triggerId, menuId) {
+  const trigger = document.getElementById(triggerId);
+  const menu = document.getElementById(menuId);
   if (!trigger || !menu) return;
+
+  const close = () => {
+    trigger.setAttribute('aria-expanded', 'false');
+    menu.classList.add('hidden');
+  };
 
   trigger.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
     const expanded = trigger.getAttribute('aria-expanded') === 'true';
+    // Close sibling header dropdowns before toggling this one
+    document.querySelectorAll('[aria-haspopup="true"][aria-expanded="true"]').forEach((openTrigger) => {
+      if (openTrigger === trigger) return;
+      openTrigger.setAttribute('aria-expanded', 'false');
+      const openMenuId = openTrigger.id.replace('-trigger', '');
+      document.getElementById(openMenuId)?.classList.add('hidden');
+    });
     trigger.setAttribute('aria-expanded', String(!expanded));
     menu.classList.toggle('hidden', expanded);
   });
 
   document.addEventListener('click', (event) => {
     if (!trigger.contains(event.target) && !menu.contains(event.target)) {
-      trigger.setAttribute('aria-expanded', 'false');
-      menu.classList.add('hidden');
+      close();
     }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') close();
   });
 }

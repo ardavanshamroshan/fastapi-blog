@@ -1,0 +1,16 @@
+meta {
+  name: Api.Users.Delete
+  type: http-request
+  seq: 4
+}
+
+http {
+  method: DELETE
+  url: {{baseUrl}}/api/users/:user_id
+  body: none
+  auth: inherit
+}
+
+params:path {
+  user_id: 
+}

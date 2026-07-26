@@ -8,9 +8,13 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "fastapi[standard]>=0.139.0",
     "greenlet>=3.5.3",
+    "itsdangerous>=2.2.0",
     "jinja2>=3.1.6",
+    "pwdlib[argon2]>=0.3.0",
     "pydantic-settings>=2.0.0",
     "pydd",
+    "pyjwt>=2.13.0",
+    "ruff>=0.16.0",
     "sqlalchemy>=2.0.51",
     "starlette>=1.3.1",
 ]
@@ -22,3 +26,7 @@ pydd = { path = "../pydd" }
 [tool.ruff]
 builtins = ["dd", "dump"]
 
+# Models use quoted forward refs ("User"/"Post") to avoid circular imports
+# without TYPE_CHECKING. Keep quotes so UP037 does not unquote → F821.
+[tool.ruff.lint.per-file-ignores]
+"app/models/*.py" = ["UP037"]

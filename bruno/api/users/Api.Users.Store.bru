@@ -1,0 +1,20 @@
+meta {
+  name: Api.Users.Store
+  type: http-request
+  seq: 2
+}
+
+http {
+  method: POST
+  url: {{baseUrl}}/api/users/
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "username": "",
+    "email": "",
+    "password": ""
+  }
+}

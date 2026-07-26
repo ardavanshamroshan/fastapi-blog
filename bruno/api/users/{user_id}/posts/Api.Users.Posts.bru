@@ -1,0 +1,16 @@
+meta {
+  name: Api.Users.Posts
+  type: http-request
+  seq: 1
+}
+
+http {
+  method: GET
+  url: {{baseUrl}}/api/users/:user_id/posts
+  body: none
+  auth: inherit
+}
+
+params:path {
+  user_id: 
+}

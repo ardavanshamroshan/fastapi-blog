@@ -4,10 +4,16 @@
   "scripts": {
     "dev": "tailwindcss -i ./static/css/input.css -o ./static/css/main.css --watch",
     "build": "tailwindcss -i ./static/css/input.css -o ./static/css/main.css --minify",
-    "vendor:alpine": "cp node_modules/alpinejs/dist/cdn.min.js static/js/alpine.min.js"
+    "vendor:alpine": "cp node_modules/alpinejs/dist/cdn.min.js static/js/alpine.min.js",
+    "docs:openapi": "uv run python scripts/export_openapi.py",
+    "docs:bruno": "bash scripts/sync_bruno.sh",
+    "docs:sync": "npm run docs:bruno",
+    "hooks:install": "bash scripts/install_hooks.sh",
+    "prepare": "bash scripts/install_hooks.sh"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.1.11",
+    "bruno-openapi-converter": "^1.0.0",
     "tailwindcss": "^4.1.11"
   },
   "dependencies": {

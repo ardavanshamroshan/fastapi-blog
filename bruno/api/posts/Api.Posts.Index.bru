@@ -1,0 +1,12 @@
+meta {
+  name: Api.Posts.Index
+  type: http-request
+  seq: 1
+}
+
+http {
+  method: GET
+  url: {{baseUrl}}/api/posts/
+  body: none
+  auth: inherit
+}

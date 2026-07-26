@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
@@ -29,7 +27,7 @@ class Post(Base):
         onupdate=lambda: datetime.now(UTC),
     )
 
-    author: Mapped["User"] = relationship(back_populates='posts')
+    author: Mapped['User'] = relationship(back_populates='posts')  # noqa: F821
 
     @property
     def tags(self) -> list[str]:

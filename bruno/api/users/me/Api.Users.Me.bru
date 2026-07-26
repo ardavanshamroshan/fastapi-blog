@@ -1,0 +1,13 @@
+meta {
+  name: Api.Users.Me
+  type: http-request
+  seq: 1
+}
+
+http {
+  method: GET
+  url: {{baseUrl}}/api/users/me
+  body: none
+  auth: inherit
+}
+
