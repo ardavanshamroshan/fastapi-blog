@@ -13,6 +13,7 @@ A minimal blog API with styled HTML pages, built while following the [FastAPI Fu
 | 7 | [Part 7](https://youtu.be/2JPDt-Jp6fM?si=4OlTPXFiG1TvSDqY) | Sync vs async, async SQLAlchemy, aiosqlite, await everywhere |
 | 8 | [Part 8](https://youtu.be/NkgIHa6KtHg?si=PiDtpeWly1twPCP7) | `APIRouter`, split routes into modules, `include_router` |
 | 9 | [Part 9](https://youtu.be/vqjZOyT4QRs?si=1cDeYpf-DUCGQEoa) | Interactive frontend, Fetch API, modal forms, create/edit/delete in browser |
+| 10 | [Part 10](https://youtu.be/Go4wYJJhR3k?si=hrDydQ-xCO8hMlPl) | Auth: Argon2 passwords, JWT API tokens, web sessions, login/register UI |
 
 ---
 
@@ -3416,13 +3417,425 @@ No backend changes — reuses Part 4–6 API.
 
 ---
 
+---
+
+# Part 10 — Authentication (Argon2, JWT, Sessions)
+
+**Goals:** register users with hashed passwords, log in via JWT for the API and via signed cookies for HTML pages, drive navbar state from the server, and keep secrets in pydantic-settings.
+
+Video: [FastAPI Full Course — Part 10](https://youtu.be/Go4wYJJhR3k?si=hrDydQ-xCO8hMlPl)
+
+> **Self-dev note:** the video leans on **JWT in the browser** (`auth.js` + `localStorage`) for navbar state. This project uses a **dual model**:
+>
+> | Surface | Mechanism |
+> |---------|-----------|
+> | `/api/*` | **JWT** Bearer token (`OAuth2PasswordBearer`) |
+> | HTML pages | **Starlette session cookie** + `request.state.user` |
+>
+> No `auth.js`. Navbar uses Jinja `{% if user %}` from a template context processor.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Browser
+        Form[Login / Register forms]
+        Nav[Navbar Jinja]
+        APIClient[API client /docs or Fetch]
+    end
+
+    subgraph App
+        Web[routers/web.py]
+        AuthAPI[routers/api/auth.py]
+        UsersAPI[routers/api/users.py]
+        MW[SessionMiddleware + load_session_user]
+        AuthSvc[AuthService]
+        UserSvc[UserService]
+        AuthCfg[config/auth.py]
+    end
+
+    Form -->|POST /login form| Web
+    Web -->|login_user_session| AuthSvc
+    Web -->|session user_id| MW
+    MW -->|request.state.user| Nav
+
+    APIClient -->|POST /api/auth/login form| AuthAPI
+    AuthAPI -->|login_user → Token| AuthSvc
+    APIClient -->|Authorization Bearer| UsersAPI
+    UsersAPI -->|get_current_user| UserSvc
+    UserSvc --> AuthCfg
+    AuthSvc --> AuthCfg
+```
+
+---
+
+## Step 1 — Dependencies
+
+```bash
+uv add "pwdlib[argon2]" pyjwt itsdangerous
+```
+
+| Package | Role |
+|---------|------|
+| `pwdlib[argon2]` | Password hashing (Argon2 via `PasswordHash.recommended()`) |
+| `pyjwt` | Encode / decode access tokens |
+| `itsdangerous` | Required by Starlette `SessionMiddleware` cookie signing |
+
+---
+
+## Step 2 — Settings (secrets in `.env`)
+
+`config/config.py` — extend `Settings`:
+
+```python
+secret_key: SecretStr = Field(validation_alias="SECRET_KEY")
+algorithm: str = Field(validation_alias="ALGORITHM", default="HS256")
+access_token_expire_minutes: int = Field(
+    validation_alias="ACCESS_TOKEN_EXPIRE_MINUTES", default=30
+)
+```
+
+`.env` (never commit real secrets):
+
+```env
+SECRET_KEY=<long-random-hex>
+ALGORITHM=HS256
+ACCESS_TOKEN_EXPIRE_MINUTES=30
+```
+
+`SecretStr` keeps the key out of accidental logs / repr.
+
+Also wire Jinja so every template sees `user`:
+
+```python
+def auth_context(request: Request) -> dict:
+    return {"user": getattr(request.state, "user", None)}
+
+templates = Jinja2Templates(
+    directory=str(settings.templates_dir),
+    context_processors=[auth_context],
+)
+```
+
+---
+
+## Step 3 — Auth helpers (`config/auth.py`)
+
+```python
+password_hash = PasswordHash.recommended()  # Argon2
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/auth/login", ...)
+
+def hash_password(password: str) -> str: ...
+def verify_password(plain_password: str, hashed_password: str) -> bool: ...
+
+def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
+    # adds exp; jwt.encode(..., key=settings.secret_key, algorithm=...)
+
+def verify_access_token(token: str) -> int | None:
+    # jwt.decode with require exp+sub; return int(sub) or None
+```
+
+| Function | Use |
+|----------|-----|
+| `hash_password` | On user create (repository) |
+| `verify_password` | On login |
+| `create_access_token` | API login response |
+| `verify_access_token` | `/api/users/me`, logout check |
+| `oauth2_scheme` | Extract `Authorization: Bearer …` |
+
+---
+
+## Step 4 — User model + schemas
+
+### ORM — `app/models/user.py`
+
+Add required hashed password column:
+
+```python
+password: Mapped[str] = mapped_column(String(100), nullable=False)
+```
+
+Store **hash only** — never plaintext.
+
+### Schemas — `app/schemas/user.py`
+
+```python
+class UserCreate(UserBase):
+    password: str = Field(min_length=8, max_length=16)
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+
+class UserPublicResponse(...):  # id, username, image — no email
+class UserResponse(UserPublicResponse):
+    email: EmailStr
+```
+
+Username/email normalized to lowercase via `@field_validator`.
+
+### Login form schema — `app/schemas/auth.py`
+
+```python
+class UserLogin(BaseModel):
+    username: str   # username OR email
+    password: str
+
+    @classmethod
+    def as_form(cls, username: Form(), password: Form()) -> UserLogin: ...
+```
+
+Used by HTML `POST /login`.
+
+---
+
+## Step 5 — Hash on create (repository)
+
+`UserRepository.create` hashes before insert:
+
+```python
+user = User(
+    username=username,
+    email=email,
+    password=hash_password(password=password),
+)
+```
+
+`UserService.create_user` still checks username/email uniqueness → `ConflictError`.
+
+---
+
+## Step 6 — AuthService
+
+`app/services/auth_service.py`:
+
+| Method | Returns | Used by |
+|--------|---------|---------|
+| `login_user(credentials, password)` | `Token` (JWT) | `POST /api/auth/login` |
+| `login_user_session(credentials, password)` | `User` | `POST /login` (HTML) |
+| `logout_user(token)` | verifies JWT (stateless — client discards token) | `POST /api/auth/logout` |
+
+Both login paths: normalize identity → lookup by username **or** email → `verify_password` → else **401** `Invalid credentials`.
+
+JWT payload: `{"sub": str(user.id), "exp": ...}`.
+
+---
+
+## Step 7 — API auth routes
+
+`routers/api/auth.py`:
+
+```python
+router = APIRouter(prefix="/api/auth", tags=["authentication"])
+
+@router.post("/login", response_model=Token, name="api.auth.login")
+async def login(data: Annotated[OAuth2PasswordRequestForm, Depends()], ...):
+    return await auth_service.login_user(
+        credentials=data.username, password=data.password
+    )
+
+@router.post("/logout", name="api.auth.logout")
+async def logout(token: Annotated[str, Depends(oauth2_scheme)], ...):
+    return await auth_service.logout_user(token=token)
+```
+
+`OAuth2PasswordRequestForm` = form fields `username` + `password` (Swagger "Authorize" works).
+
+### Current user
+
+`GET /api/users/me` — Bearer token required:
+
+```python
+@router.get("/me", response_model=UserResponse, name="api.users.me")
+async def me(token: Annotated[str, Depends(oauth2_scheme)], user_service: ...):
+    return await user_service.get_current_user(token=token)
+```
+
+`UserService.get_current_user` → `verify_access_token` → load user or 401.
+
+---
+
+## Step 8 — Web session auth
+
+### Middleware (`app/main.py`)
+
+1. **`SessionMiddleware`** — signed cookie `session`, 14-day max age, `same_site=lax`.
+2. **`load_session_user`** — reads `request.session["user_id"]`, loads `User` into `request.state.user` (clears session if user missing).
+
+Order matters: add `SessionMiddleware` **last** so it wraps the user-loader.
+
+### Web routes (`routers/web.py`)
+
+| Method | Path | Name | Behavior |
+|--------|------|------|----------|
+| GET | `/login` | `auth.login.index` | Render `auth/login.html` |
+| POST | `/login` | `auth.login` | Session login → `303` `/` |
+| GET | `/register` | `auth.register.index` | Render `auth/register.html` |
+| POST | `/register` | `auth.register` | Register (wire to user create) |
+| GET | `/logout` | `auth.logout` | `session.clear()` → `303` `/` |
+
+HTML login flow:
+
+```python
+user = await auth_service.login_user_session(...)
+request.session.clear()
+request.session["user_id"] = user.id
+return RedirectResponse(url="/", status_code=303)
+```
+
+---
+
+## Step 9 — Login / register pages + navbar
+
+### Templates
+
+- `templates/auth/login.html` — classic form `POST` to `auth.login` (username/email + password).
+- `templates/auth/register.html` — username, email, password fields (8–16 chars).
+
+### Navbar (`templates/layouts/base.html`)
+
+```jinja
+{% if not user %}
+  <a href="{{ url_for('auth.login.index') }}">Log in</a>
+  <a href="{{ url_for('auth.register.index') }}">Sign up</a>
+{% else %}
+  <!-- avatar dropdown: My posts, Log out -->
+  <a href="{{ url_for('auth.logout') }}">Log out</a>
+{% endif %}
+```
+
+`user` comes from `auth_context` → `request.state.user`. No client JWT store needed for HTML.
+
+---
+
+## Step 10 — DI provider
+
+`app/providers/services.py`:
+
+```python
+def get_auth_service(
+    user_repository: Annotated[UserRepository, Depends(get_user_repository)],
+) -> AuthService:
+    return AuthService(user_repository)
+```
+
+`create_app()` includes `auth.router` with the other API routers.
+
+---
+
+## Tutorial vs this project
+
+| Video approach | This repo |
+|----------------|-----------|
+| JWT in `localStorage` | Session cookie for HTML |
+| `auth.js` manages logged-in UI | Server Jinja `{% if user %}` |
+| Often passlib | **`pwdlib[argon2]`** |
+| Single auth style | **Dual:** JWT API + session web |
+| Client Bearer on every page fetch | HTML forms use cookies; API uses Bearer |
+
+Both are valid. Dual auth keeps HTML simple (no token plumbing) while OpenAPI / mobile clients still use JWT.
+
+---
+
+## Try it
+
+**Register via API:**
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/users/ \
+  -H "Content-Type: application/json" \
+  -d '{"username":"jane","email":"jane@example.com","password":"secret123"}'
+```
+
+**Login (JWT):**
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/auth/login \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "username=jane&password=secret123"
+# → {"access_token":"...","token_type":"Bearer"}
+```
+
+**Me:**
+
+```bash
+curl http://127.0.0.1:8000/api/users/me \
+  -H "Authorization: Bearer <token>"
+```
+
+**HTML:** open `/register`, `/login`, check navbar after login, `/logout`.
+
+---
+
+## Endpoints added / changed (Part 10)
+
+| Method | Path | Auth | Notes |
+|--------|------|------|-------|
+| POST | `/api/auth/login` | — | Form → `Token` |
+| POST | `/api/auth/logout` | Bearer | Stateless verify |
+| POST | `/api/users/` | — | Create with `password` (hashed) |
+| GET | `/api/users/me` | Bearer | Current user |
+| GET | `/login` | — | Login page |
+| POST | `/login` | — | Session login |
+| GET | `/register` | — | Register page |
+| POST | `/register` | — | Web register |
+| GET | `/logout` | session | Clear cookie |
+
+---
+
+## Project files (Part 10)
+
+```
+config/
+├── auth.py              # hash/verify, JWT, oauth2_scheme
+└── config.py            # SECRET_KEY, algorithm, expire, auth_context
+
+app/
+├── models/user.py       # password column
+├── schemas/user.py      # UserCreate.password, Token, UserResponse
+├── schemas/auth.py      # UserLogin (+ as_form)
+├── services/auth_service.py
+├── services/user_service.py   # get_current_user
+├── repositories/user_repository.py  # hash_password on create
+├── providers/services.py      # get_auth_service
+└── main.py              # SessionMiddleware + load_session_user
+
+routers/
+├── api/auth.py
+├── api/users.py         # /me
+└── web.py               # /login /register /logout
+
+templates/
+├── auth/login.html
+├── auth/register.html
+└── layouts/base.html    # logged-in navbar
+```
+
+---
+
+## What we learned (Part 10)
+
+- Hash passwords with **Argon2** (`pwdlib`) — never store plaintext
+- Issue **JWTs** with `sub` + `exp` for API clients
+- Protect routes with **`OAuth2PasswordBearer`**
+- Use **pydantic-settings** for `SECRET_KEY` / algorithm / TTL
+- Prefer **sessions** for HTML auth; JWT for programmatic API
+- Load `request.state.user` in middleware; expose via Jinja **context processor**
+- Navbar reflects login state **server-side** (no `auth.js` required)
+- Stateless JWT logout = client discards token (optional blacklist later)
+
+---
+
 ## What's next (later parts)
 
 The full course continues with:
 
-- User registration and login (password hashing, JWT)
 - File uploads (profile pictures → `storage/`)
 - Background tasks (email)
+- Protecting write routes (require current user)
 - Alembic migrations (schema versioning)
 
 ---
@@ -3438,10 +3851,12 @@ The full course continues with:
 - [FastAPI Full Course — Part 7 (YouTube)](https://youtu.be/2JPDt-Jp6fM?si=4OlTPXFiG1TvSDqY)
 - [FastAPI Full Course — Part 8 (YouTube)](https://youtu.be/NkgIHa6KtHg?si=PiDtpeWly1twPCP7)
 - [FastAPI Full Course — Part 9 (YouTube)](https://youtu.be/vqjZOyT4QRs?si=1cDeYpf-DUCGQEoa)
+- [FastAPI Full Course — Part 10 (YouTube)](https://youtu.be/Go4wYJJhR3k?si=hrDydQ-xCO8hMlPl)
+- [FastAPI — Security / OAuth2](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)
+- [PyJWT](https://pyjwt.readthedocs.io/)
+- [pwdlib](https://github.com/frankie567/pwdlib)
+- [Starlette SessionMiddleware](https://www.starlette.io/middleware/#sessionmiddleware)
 - [MDN — Using the Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch)
 - [Alpine.js documentation](https://alpinejs.dev/)
-- [FastAPI — Bigger Applications / Multiple Files](https://fastapi.tiangolo.com/tutorial/bigger-applications/)
-- [FastAPI — SQL Databases](https://fastapi.tiangolo.com/tutorial/sql-databases/)
-- [SQLAlchemy — Asynchronous I/O](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html)
 - [Jinja2 documentation](https://jinja.palletsprojects.com/)
 - [Tailwind CSS documentation](https://tailwindcss.com/docs)
