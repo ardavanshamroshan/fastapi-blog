@@ -14,6 +14,7 @@ A minimal blog API with styled HTML pages, built while following the [FastAPI Fu
 | 8 | [Part 8](https://youtu.be/NkgIHa6KtHg?si=PiDtpeWly1twPCP7) | `APIRouter`, split routes into modules, `include_router` |
 | 9 | [Part 9](https://youtu.be/vqjZOyT4QRs?si=1cDeYpf-DUCGQEoa) | Interactive frontend, Fetch API, modal forms, create/edit/delete in browser |
 | 10 | [Part 10](https://youtu.be/Go4wYJJhR3k?si=hrDydQ-xCO8hMlPl) | Auth: Argon2 passwords, JWT API tokens, web sessions, login/register UI |
+| 11 | [Part 11](https://youtu.be/MY0TFMMm9B0?si=cRCeZns2Z9_J3WZO) | Authorization: `get_current_user`, ownership checks, Account/profile page |
 
 ---
 
@@ -3829,14 +3830,318 @@ templates/
 
 ---
 
+---
+
+# Part 11 — Authorization, Ownership, and Account Page
+
+**Goals:** protect write routes with a reusable current-user dependency, stop trusting client-sent `user_id`, enforce post ownership on update/delete, and ship an Account/profile page for managing the signed-in user.
+
+Video: [FastAPI Full Course — Part 11](https://youtu.be/MY0TFMMm9B0?si=cRCeZns2Z9_J3WZO)
+
+> **Auth vs authz (quick):**
+>
+> | Term | Meaning |
+> |------|---------|
+> | **Authentication** (Part 10) | Who are you? (login, JWT, session) |
+> | **Authorization** (Part 11) | What may you do? (own posts only, require login) |
+
+---
+
+## The problem
+
+Before this part:
+
+- Create/update bodies could include **`user_id`** from the client → anyone could claim any author.
+- Write routes had weak or body-based ownership checks.
+- No shared **`get_current_user`** dependency on API writes.
+- No first-class **Account** page for profile / password / delete.
+
+Fix: identity comes from the **token or session**, never from the request body.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph API
+        Bearer[Authorization Bearer JWT]
+        GCU[get_current_user / CurrentUser]
+        PS[PostService]
+    end
+
+    subgraph Web
+        Sess[session cookie]
+        RSU[require_session_user / SessionUser]
+        Profile[/profile]
+    end
+
+    Bearer --> GCU --> PS
+    PS -->|create: user.id| DB[(posts)]
+    PS -->|update/delete: post.user_id == user.id| DB
+    Sess --> RSU --> Profile
+```
+
+---
+
+## Step 1 — Reusable `get_current_user` (API)
+
+`app/providers/services.py`:
+
+```python
+async def get_current_user(
+    token: Annotated[str, Depends(oauth2_scheme)],
+    user_service: Annotated[UserService, Depends(get_user_service)],
+) -> User:
+    return await user_service.get_current_user(token=token)
+
+# Laravel: Auth::user() type-hint
+CurrentUser = Annotated[User, Depends(get_current_user)]
+```
+
+`UserService.get_current_user(token)`:
+
+1. `verify_access_token(token)` → `user_id` or **401**
+2. Load user from DB or **404** / not found
+
+Any route that needs a logged-in API user:
+
+```python
+async def store(post: PostCreate, user: CurrentUser, post_service: ...):
+    return await post_service.create_post(post, user)
+```
+
+Missing/invalid Bearer → FastAPI / OAuth2 → **401**.
+
+---
+
+## Step 2 — Session guard for HTML (`SessionUser`)
+
+Web pages use cookies, not Bearer headers:
+
+```python
+async def require_session_user(request: Request) -> User:
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_303_SEE_OTHER,
+            headers={"Location": "/login"},
+        )
+    return user
+
+SessionUser = Annotated[User, Depends(require_session_user)]
+```
+
+Unauthenticated browser → redirect **303** to `/login`.
+
+Used by `/profile` and other private HTML actions.
+
+---
+
+## Step 3 — Drop `user_id` from write schemas
+
+### Before (Part 5–6)
+
+```python
+class PostCreate(PostBase):
+    user_id: int  # client-controlled — bad
+
+class PostUpdate(PostBase):
+    user_id: int | None = ...
+```
+
+### After (Part 11)
+
+```python
+class PostCreate(PostBase):
+    # title + content only (+ as_form for HTML)
+    ...
+
+class PostUpdate(BaseModel):
+    title: str | None = ...
+    content: str | None = ...
+    # no user_id
+```
+
+`PostResponse` still exposes `user_id` + nested `author` — that is **output**, not input.
+
+Server sets author on create:
+
+```python
+async def create_post(self, data: PostCreate, user: User) -> Post:
+    return await self._repository.create(
+        title=data.title,
+        content=data.content,
+        user_id=user.id,  # from CurrentUser / SessionUser
+    )
+```
+
+Frontend must **stop sending** `user_id` in JSON / forms.
+
+---
+
+## Step 4 — Ownership checks on update / delete
+
+`PostService` — every mutating method takes `user: User`:
+
+```python
+async def update_post(self, post_id: int, data: PostUpdate, user: User) -> Post:
+    post = await self._repository.get_by_id(post_id)
+    if post is None:
+        raise NotFoundError("Post", post_id)
+    if post.user_id != user.id:
+        raise HTTPException(status_code=403, detail="You are not allowed to update this post")
+    return await self._repository.update(post, data)
+
+# same pattern: update_post_partial, delete_post
+```
+
+| Case | Status |
+|------|--------|
+| Not logged in (API) | **401** |
+| Post missing | **404** |
+| Logged in, not owner | **403** |
+| Owner | **200** / **204** |
+
+---
+
+## Step 5 — Protect API write routes
+
+`routers/api/posts.py`:
+
+| Route | Auth |
+|-------|------|
+| `GET /` , `GET /{id}` | Public |
+| `POST /` | `CurrentUser` |
+| `PUT /{id}` | `CurrentUser` + ownership |
+| `PATCH /partial/{id}` | `CurrentUser` + ownership |
+| `DELETE /{id}` | `CurrentUser` + ownership |
+
+```python
+@router.post("/", ...)
+async def store(post: PostCreate, user: CurrentUser, post_service: ...):
+    return await post_service.create_post(post, user)
+
+@router.delete("/{post_id}", ...)
+async def delete(post_id: int, user: CurrentUser, post_service: ...):
+    await post_service.delete_post(post_id, user)
+```
+
+`GET /api/users/me` already uses `CurrentUser` (Part 10 → tightened here).
+
+---
+
+## Step 6 — Account / profile page
+
+### Routes (`routers/web.py`)
+
+| Method | Path | Name | Guard |
+|--------|------|------|-------|
+| GET | `/profile` | `auth.profile` | `SessionUser` |
+| POST | `/profile` | `auth.profile.update` | `SessionUser` — username/email/image |
+| POST | `/profile/password` | `auth.profile.password` | `SessionUser` |
+| POST | `/profile/delete` | `auth.profile.delete` | `SessionUser` — cascade posts + clear session |
+
+### Template
+
+`templates/auth/profile.html` — show avatar, username, email, joined date; modals for edit profile, change password, delete account.
+
+Navbar links to Account when logged in.
+
+### Service helpers
+
+- `UserService.update_profile(user, data, image_file=...)` — identity uniqueness excluding self
+- `UserService.change_password(user, data)` — verify current password → hash new
+- `UserService.delete_account(user)` — delete user (cascade posts) + remove profile image file
+
+Optional: `save_profile_image` in `app/services/storage.py` for uploads (preview of file-upload part).
+
+---
+
+## Step 7 — Frontend / client updates
+
+1. Create post body: `{ "title", "content" }` only — **no `user_id`**.
+2. Edit/delete: send Bearer token (API) or rely on session cookie (HTML forms).
+3. Hide Edit/Delete UI when `user` is not the post author (template check), still enforce **403** server-side.
+
+```jinja
+{% if user and user.id == post.user_id %}
+  <!-- Edit / Delete buttons -->
+{% endif %}
+```
+
+Never trust UI alone.
+
+---
+
+## Auth vs authz cheat sheet
+
+```
+Request
+  ├─ Authentication  → CurrentUser / SessionUser  (who?)
+  └─ Authorization   → post.user_id == user.id     (allowed?)
+```
+
+Identity from credential store. Permission from resource ownership.
+
+---
+
+## Try it
+
+**Create post (must be logged in via JWT):**
+
+```bash
+TOKEN=$(curl -s -X POST http://127.0.0.1:8000/api/auth/login \
+  -d "username=jane&password=secret123" | jq -r .access_token)
+
+curl -X POST http://127.0.0.1:8000/api/posts/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Mine","content":"Only I can edit this"}'
+```
+
+**Other user’s token on your post → 403.**
+
+**Account page:** log in in browser → `/profile`.
+
+---
+
+## Files touched (Part 11)
+
+```
+app/providers/services.py     # get_current_user, CurrentUser, SessionUser
+app/schemas/post.py           # remove user_id from PostCreate/PostUpdate
+app/services/post_service.py  # create/update/delete take User + ownership
+app/services/user_service.py  # update_profile, change_password, delete_account
+routers/api/posts.py          # CurrentUser on writes
+routers/api/users.py          # me uses CurrentUser
+routers/web.py                # /profile* + SessionUser
+templates/auth/profile.html   # Account UI
+templates/...                 # ownership-gated edit/delete buttons
+```
+
+---
+
+## What we learned (Part 11)
+
+- Build reusable **`get_current_user`** / **`CurrentUser`** dependency
+- Guard HTML with **`require_session_user`** / **`SessionUser`**
+- Remove client-controlled **`user_id`** from create/update schemas
+- Set `user_id` from authenticated user on create
+- Enforce **ownership** → **403** when not owner
+- Add **Account/profile** page: update profile, password, delete account
+- UI can hide actions; **server checks remain mandatory**
+
+---
+
 ## What's next (later parts)
 
 The full course continues with:
 
-- File uploads (profile pictures → `storage/`)
+- File uploads (profile pictures → polish / validation)
 - Background tasks (email)
-- Protecting write routes (require current user)
 - Alembic migrations (schema versioning)
+- Roles / admin scopes (optional)
 
 ---
 
@@ -3852,11 +4157,10 @@ The full course continues with:
 - [FastAPI Full Course — Part 8 (YouTube)](https://youtu.be/NkgIHa6KtHg?si=PiDtpeWly1twPCP7)
 - [FastAPI Full Course — Part 9 (YouTube)](https://youtu.be/vqjZOyT4QRs?si=1cDeYpf-DUCGQEoa)
 - [FastAPI Full Course — Part 10 (YouTube)](https://youtu.be/Go4wYJJhR3k?si=hrDydQ-xCO8hMlPl)
-- [FastAPI — Security / OAuth2](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)
+- [FastAPI Full Course — Part 11 (YouTube)](https://youtu.be/MY0TFMMm9B0?si=cRCeZns2Z9_J3WZO)
+- [FastAPI — Security / Dependencies](https://fastapi.tiangolo.com/tutorial/security/)
+- [FastAPI — OAuth2 with Password](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)
 - [PyJWT](https://pyjwt.readthedocs.io/)
-- [pwdlib](https://github.com/frankie567/pwdlib)
 - [Starlette SessionMiddleware](https://www.starlette.io/middleware/#sessionmiddleware)
-- [MDN — Using the Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch)
-- [Alpine.js documentation](https://alpinejs.dev/)
 - [Jinja2 documentation](https://jinja.palletsprojects.com/)
 - [Tailwind CSS documentation](https://tailwindcss.com/docs)
