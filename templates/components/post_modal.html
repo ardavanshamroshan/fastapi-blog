@@ -1,4 +1,4 @@
-{% macro post_modal(state, heading, description, submit_label, submit_message, dom_id, title_value="", content_value="") %}
+{% macro post_modal(state, heading, description, submit_label, submit_message, dom_id, action_url, title_value="", content_value="") %}
 <div
   x-show="{{ state }}"
   x-cloak
@@ -37,11 +37,12 @@
 
     <div class="separator separator-h"></div>
 
-    <form class="card-content flex-1 space-y-5 overflow-y-auto py-6" @submit.prevent="{{ state }} = false; notify('{{ submit_message }}', 'success')">
+    <form class="card-content flex-1 space-y-5 overflow-y-auto py-6" method="post" action="{{ action_url }}">
       <div class="space-y-2">
         <label for="{{ dom_id }}-input-title" class="form-label">Title</label>
         <input
           id="{{ dom_id }}-input-title"
+          name="title"
           type="text"
           class="input"
           placeholder="Post title"
@@ -54,6 +55,7 @@
         <label for="{{ dom_id }}-input-content" class="form-label">Content</label>
         <textarea
           id="{{ dom_id }}-input-content"
+          name="content"
           rows="5"
           class="input"
           placeholder="Write something..."

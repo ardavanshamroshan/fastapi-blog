@@ -85,6 +85,7 @@
   submit_label="Save changes",
   submit_message="Post updated successfully",
   dom_id="edit-post",
+  action_url=url_for('posts.update', post_id=post.id),
   title_value=post.title,
   content_value=post.content
 ) }}

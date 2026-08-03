@@ -6,7 +6,7 @@ from fastapi.exception_handlers import (
     request_validation_exception_handler,
 )
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
@@ -124,11 +124,11 @@ def create_app() -> FastAPI:
     def conflict_handler(request: Request, exception: ConflictError) -> JSONResponse:
         if _is_api_request(request):
             return JSONResponse(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 content={'detail': exception.detail},
             )
         return _error_page(
-            request, status.HTTP_422_UNPROCESSABLE_ENTITY, exception.detail
+            request, status.HTTP_422_UNPROCESSABLE_CONTENT, exception.detail
         )
 
     @app.exception_handler(StarletteHTTPException)
@@ -141,6 +141,14 @@ def create_app() -> FastAPI:
                 request=request,
                 exc=exception
             )
+
+        location = exception.headers.get('Location') if exception.headers else None
+        if location and exception.status_code in {
+            status.HTTP_303_SEE_OTHER,
+            status.HTTP_307_TEMPORARY_REDIRECT,
+            status.HTTP_302_FOUND,
+        }:
+            return RedirectResponse(url=location, status_code=exception.status_code)
 
         message = exception.detail or (
             'An unexpected error occurred. Please check the request and try again.'
@@ -160,6 +168,6 @@ def create_app() -> FastAPI:
 
         message = ', '.join(error['msg'] for error in exception.errors())
 
-        return _error_page(request, status.HTTP_422_UNPROCESSABLE_ENTITY, message)
+        return _error_page(request, status.HTTP_422_UNPROCESSABLE_CONTENT, message)
 
     return app

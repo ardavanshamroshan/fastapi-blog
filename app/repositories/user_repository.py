@@ -74,6 +74,12 @@ class UserRepository:
 
         return user
 
+    async def set_password(self, user: User, hashed_password: str) -> User:
+        user.password = hashed_password
+        await self._db.commit()
+        await self._db.refresh(user)
+        return user
+
     async def delete(self, user: User) -> User:
         await self._db.delete(user)
         await self._db.commit()

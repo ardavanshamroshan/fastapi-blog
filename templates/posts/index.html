@@ -82,7 +82,8 @@
   description="Share a new post with your readers.",
   submit_label="Publish",
   submit_message="Post created successfully",
-  dom_id="add-post"
+  dom_id="add-post",
+  action_url=url_for('posts.create')
 ) }}
 </div>
 {% endblock content %}

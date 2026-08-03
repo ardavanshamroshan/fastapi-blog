@@ -442,7 +442,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/api/posts/{post_id}": {
@@ -492,6 +497,11 @@
         ],
         "summary": "Api.Posts.Update",
         "operationId": "api_posts_update_api_posts__post_id__put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "post_id",
@@ -542,6 +552,11 @@
         ],
         "summary": "Api.Posts.Delete",
         "operationId": "api_posts_delete_api_posts__post_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "post_id",
@@ -577,6 +592,11 @@
         ],
         "summary": "Api.Posts.Update.Partial",
         "operationId": "api_posts_update_partial_api_posts_partial__post_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "post_id",
@@ -710,17 +730,12 @@
             "maxLength": 1000,
             "minLength": 1,
             "title": "Content"
-          },
-          "user_id": {
-            "type": "integer",
-            "title": "User Id"
           }
         },
         "type": "object",
         "required": [
           "title",
-          "content",
-          "user_id"
+          "content"
         ],
         "title": "PostCreate"
       },
@@ -799,17 +814,6 @@
               }
             ],
             "title": "Content"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Id"
           }
         },
         "type": "object",

@@ -2,24 +2,22 @@ from fastapi.exceptions import HTTPException
 from starlette import status
 
 from app.models import User
-from app.repositories.user_repository import UserRepository
 from app.schemas.user import Token
-from config.auth import create_access_token, verify_access_token, verify_password
+from app.services.user_service import UserService
+from config.auth import (
+    create_access_token,
+    verify_access_token,
+    verify_password,
+)
 
 
 class AuthService:
-    def __init__(self, repository: UserRepository) -> None:
-        self._repository = repository
+    def __init__(self, user_service: UserService) -> None:
+        self._user_service = user_service
 
     async def login_user(self, credentials: str, password: str) -> Token:
         """Login by username or email and return a token"""
-
-        identity = credentials.strip().lower()
-
-        user = await self._repository.get_by_username_or_email(
-            username=identity,
-            email=identity,
-        )
+        user = await self._user_service.get_by_credentials(credentials)
 
         if user is None or not verify_password(password, user.password):
             raise HTTPException(
@@ -48,17 +46,10 @@ class AuthService:
                 headers={"WWW-Authenticate": "Bearer"},
             )
         # No token invalidation in stateless JWT. Consider notifying client to discard token.
- 
 
     async def login_user_session(self, credentials: str, password: str) -> User:
         """Login a user by username or email and return a session"""
-
-        identity = credentials.strip().lower()
-
-        user = await self._repository.get_by_username_or_email(
-            username=identity,
-            email=identity,
-        )
+        user = await self._user_service.get_by_credentials(credentials)
 
         if user is None or not verify_password(password, user.password):
             raise HTTPException(
@@ -68,3 +59,12 @@ class AuthService:
             )
 
         return user
+
+    async def get_current_user_from_session(self, user_id: int | None) -> User:
+        if user_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Not authenticated",
+            )
+
+        return await self._user_service.get_user(user_id=user_id)

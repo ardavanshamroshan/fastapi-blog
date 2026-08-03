@@ -786,7 +786,7 @@ def validation_exception_handler(
 ):
     if request.url.path.startswith("/api/"):
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content={"detail": exception.errors()},
         )
 
@@ -794,11 +794,11 @@ def validation_exception_handler(
         request=request,
         name="errors/error.html",
         context={
-            "status_code": status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "status_code": status.HTTP_422_UNPROCESSABLE_CONTENT,
             "title": "Unprocessable Entity",
             "message": ", ".join(error["msg"] for error in exception.errors()),
         },
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     )
 ```
 
@@ -2726,7 +2726,7 @@ async def validation_exception_handler(
             request=request, exc=exception
         )
     message = ", ".join(error["msg"] for error in exception.errors())
-    return _error_page(request, status.HTTP_422_UNPROCESSABLE_ENTITY, message)
+    return _error_page(request, status.HTTP_422_UNPROCESSABLE_CONTENT, message)
 ```
 
 Domain handlers (`NotFoundError`, `ConflictError`) can stay sync `def` if they only build responses — no `await` needed.

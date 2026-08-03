@@ -52,8 +52,16 @@ settings.static_dir = BASE_DIR / settings.static_dir
 settings.storage_dir = BASE_DIR / settings.storage_dir
 
 
+def set_flash(request: Request, message: str, type_: str = 'success') -> None:
+    request.session['flash'] = {'message': message, 'type': type_}
+
+
 def auth_context(request: Request) -> dict:
-    return {"user": getattr(request.state, "user", None)}
+    flash = request.session.pop('flash', None)
+    return {
+        'user': getattr(request.state, 'user', None),
+        'flash': flash,
+    }
 
 
 templates = Jinja2Templates(

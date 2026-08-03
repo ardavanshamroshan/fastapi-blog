@@ -1,0 +1,215 @@
+{% extends "layouts/base.html" %}
+{% from "components/page_header.html" import page_header %}
+{% from "components/profile_modal.html" import profile_modal %}
+
+{% block title %}{{ title }} — FastAPI Blog{% endblock title %}
+{% block og_title %}{{ title }} — FastAPI Blog{% endblock og_title %}
+
+{% block page_header %}
+{{ page_header([
+  {"label": "Home", "url": url_for('home.index')},
+  {"label": "Profile", "url": none}
+], show_back=true, back_href=url_for('home.index')) }}
+{% endblock page_header %}
+
+{% block content %}
+<div
+  x-data="{ editOpen: false, deleteOpen: false }"
+  x-effect="document.body.style.overflow = (editOpen || deleteOpen) ? 'hidden' : ''"
+  @keydown.escape.window="editOpen = false; deleteOpen = false"
+>
+<section class="mx-auto max-w-3xl space-y-6">
+  <div class="card overflow-hidden">
+    <div class="card-content p-0">
+      <div class="border-b bg-muted/40 px-6 py-8 sm:px-8">
+        <div class="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
+            <span class="avatar size-20 sm:size-24">
+              <img
+                class="avatar-image"
+                src="{{ user.image_path }}"
+                alt="{{ user.username }}"
+                width="96"
+                height="96"
+              />
+            </span>
+            <div class="min-w-0 space-y-2">
+              <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">
+                {{ user.username }}
+              </h1>
+              <p class="text-sm text-muted-foreground">
+                Signed in account details.
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <span class="badge badge-secondary">Member</span>
+                <span class="badge badge-secondary">User #{{ user.id }}</span>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-outline shrink-0 self-start" @click="editOpen = true">
+            <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+            </svg>
+            Edit profile
+          </button>
+        </div>
+      </div>
+
+      <div class="grid gap-4 px-6 py-6 sm:grid-cols-2 sm:px-8">
+        <div class="rounded-lg border p-4">
+          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Username
+          </p>
+          <p class="mt-2 text-base font-medium">{{ user.username }}</p>
+        </div>
+
+        <div class="rounded-lg border p-4">
+          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Email
+          </p>
+          <p class="mt-2 text-base font-medium">{{ user.email }}</p>
+        </div>
+
+        <div class="rounded-lg border p-4">
+          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Joined
+          </p>
+          <p class="mt-2 text-base font-medium">
+            {{ user.date_created.strftime("%B %d, %Y") }}
+          </p>
+        </div>
+
+        <div class="rounded-lg border p-4">
+          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Last updated
+          </p>
+          <p class="mt-2 text-base font-medium">
+            {{ user.date_updated.strftime("%B %d, %Y") }}
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header space-y-1">
+      <h2 class="card-title">Change password</h2>
+      <p class="card-description">Use a strong password between 8 and 16 characters.</p>
+    </div>
+    <div class="separator separator-h"></div>
+    <form
+      class="card-content space-y-5 py-6"
+      method="post"
+      action="{{ url_for('auth.profile.password') }}"
+    >
+      <div class="space-y-2">
+        <label for="current-password" class="form-label">Current password</label>
+        <input
+          id="current-password"
+          name="current_password"
+          type="password"
+          class="input"
+          autocomplete="current-password"
+          minlength="8"
+          maxlength="16"
+          required
+        />
+      </div>
+      <div class="space-y-2">
+        <label for="new-password" class="form-label">New password</label>
+        <input
+          id="new-password"
+          name="new_password"
+          type="password"
+          class="input"
+          autocomplete="new-password"
+          minlength="8"
+          maxlength="16"
+          required
+        />
+      </div>
+      <div class="space-y-2">
+        <label for="confirm-password" class="form-label">Confirm new password</label>
+        <input
+          id="confirm-password"
+          name="confirm_password"
+          type="password"
+          class="input"
+          autocomplete="new-password"
+          minlength="8"
+          maxlength="16"
+          required
+        />
+      </div>
+      <div class="flex justify-end">
+        <button type="submit" class="btn btn-default">Update password</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card border-red-500/30">
+    <div class="card-header space-y-1">
+      <h2 class="card-title text-red-600">Danger zone</h2>
+      <p class="card-description">
+        Deleting your account permanently removes your profile and all posts.
+      </p>
+    </div>
+    <div class="separator separator-h"></div>
+    <div class="card-content flex flex-wrap items-center justify-between gap-3 py-6">
+      <p class="text-sm text-muted-foreground">This action cannot be undone.</p>
+      <button type="button" class="btn btn-destructive" @click="deleteOpen = true">
+        Delete account
+      </button>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap gap-3">
+    <a
+      class="btn btn-default"
+      href="{{ url_for('users.posts.index', user_id=user.id) }}"
+    >
+      View my posts
+    </a>
+    <a class="btn btn-ghost text-red-500 hover:text-red-600 hover:bg-red-500/10 transition-colors duration-100" href="{{ url_for('auth.logout') }}">Log out</a>
+  </div>
+</section>
+
+{{ profile_modal(
+  state="editOpen",
+  heading="Edit profile",
+  description="Update your account details.",
+  submit_label="Save changes",
+  dom_id="edit-profile",
+  action_url=url_for('auth.profile.update'),
+  username_value=user.username,
+  email_value=user.email,
+  image_url=user.image_path
+) }}
+
+<div
+  x-show="deleteOpen"
+  x-cloak
+  @click.self="deleteOpen = false"
+  class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+  role="alertdialog"
+  aria-modal="true"
+  aria-labelledby="delete-account-title"
+>
+  <div class="card w-full max-w-md">
+    <div class="card-header space-y-1">
+      <h2 id="delete-account-title" class="card-title">Delete account?</h2>
+      <p class="card-description">
+        This permanently deletes your account and all of your posts.
+      </p>
+    </div>
+    <div class="card-content flex justify-end gap-2 pb-6">
+      <button type="button" class="btn btn-outline" @click="deleteOpen = false">Cancel</button>
+      <form method="post" action="{{ url_for('auth.profile.delete') }}">
+        <button type="submit" class="btn btn-destructive">Delete forever</button>
+      </form>
+    </div>
+  </div>
+</div>
+</div>
+{% endblock content %}

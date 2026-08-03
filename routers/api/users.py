@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from app.providers.services import get_post_service, get_user_service
+from app.providers.services import CurrentUser, get_post_service, get_user_service
 from app.schemas.post import PostResponse
 from app.schemas.user import (
     UserCreate,
@@ -57,8 +57,8 @@ status_code: 200,
 
 
 @router.get(path="/me", response_model=UserResponse, name="api.users.me")
-async def me(token: Annotated[str, Depends(oauth2_scheme)], user_service: Annotated[UserService, Depends(get_user_service)]):
-    return await user_service.get_current_user(token=token)
+async def me(user: CurrentUser):
+    return user
 
 
 """
