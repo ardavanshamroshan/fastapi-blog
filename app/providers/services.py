@@ -9,6 +9,7 @@ from app.providers.database import get_db
 from app.repositories.post_repository import PostRepository
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthService
+from app.services.image_service import ImageService
 from app.services.post_service import PostService
 from app.services.user_service import UserService
 from config.auth import oauth2_scheme
@@ -30,10 +31,15 @@ def get_post_repository(db: DbSession) -> PostRepository:
     return PostRepository(db)
 
 
+def get_image_service() -> ImageService:
+    return ImageService()
+
+
 def get_user_service(
     repository: Annotated[UserRepository, Depends(get_user_repository)],
+    image_service: Annotated[ImageService, Depends(get_image_service)],
 ) -> UserService:
-    return UserService(repository)
+    return UserService(repository, image_service)
 
 
 def get_post_service(

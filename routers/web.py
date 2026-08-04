@@ -6,6 +6,7 @@ from fastapi.responses import RedirectResponse
 from app.providers.services import (
     SessionUser,
     get_auth_service,
+    get_image_service,
     get_post_service,
     get_user_service,
 )
@@ -13,8 +14,8 @@ from app.schemas.auth import UserLogin
 from app.schemas.post import PostCreate, PostUpdate
 from app.schemas.user import PasswordChange, UserUpdate
 from app.services.auth_service import AuthService
+from app.services.image_service import ImageService
 from app.services.post_service import PostService
-from app.services.storage import save_profile_image
 from app.services.user_service import UserService
 from config.config import set_flash, templates
 
@@ -279,11 +280,12 @@ async def update_profile(
     user: SessionUser,
     data: Annotated[UserUpdate, Depends(UserUpdate.as_form)],
     user_service: Annotated[UserService, Depends(get_user_service)],
+    image_service: Annotated[ImageService, Depends(get_image_service)],
     image_file: UploadFile | None = File(None),
 ):
     filename = None
     if image_file is not None and image_file.filename:
-        filename = await save_profile_image(image_file, user.id)
+        filename = await image_service.save_avatar(image_file, user.id)
 
     await user_service.update_profile(user, data, image_file=filename)
     set_flash(request, 'Profile updated successfully')

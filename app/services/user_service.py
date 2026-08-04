@@ -4,14 +4,19 @@ from starlette import status
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import PasswordChange, UserCreate, UserUpdate
-from app.services.storage import delete_profile_image
+from app.services.image_service import ImageService
 from config.auth import hash_password, verify_access_token, verify_password
 from config.config import ConflictError, NotFoundError
 
 
 class UserService:
-    def __init__(self, repository: UserRepository) -> None:
+    def __init__(
+        self,
+        repository: UserRepository,
+        image_service: ImageService | None = None,
+    ) -> None:
         self._repository = repository
+        self._image_service = image_service or ImageService()
 
     async def list_users(self) -> list[User]:
         """List all users"""
@@ -75,10 +80,18 @@ class UserService:
             old_image = user.image_file
             data = data.model_copy(update={'image_file': image_file})
             updated = await self._repository.update(user, data)
-            delete_profile_image(old_image)
+            self._image_service.delete_profile_image(old_image)
             return updated
 
         return await self._repository.update(user, data)
+
+    async def update_avatar(self, user: User, filename: str) -> User:
+        """Replace profile picture; delete previous file after DB update."""
+        return await self.update_profile(
+            user,
+            UserUpdate(),
+            image_file=filename,
+        )
 
     async def change_password(self, user: User, data: PasswordChange) -> None:
         user = await self.find_or_raise(user.id)
@@ -161,7 +174,7 @@ class UserService:
         user = await self.find_or_raise(user.id)
         image_file = user.image_file
         await self._repository.delete(user)
-        delete_profile_image(image_file)
+        self._image_service.delete_profile_image(image_file)
 
     async def get_current_user(self, token: str) -> User:
         """Get the current user and verify the jwt token"""

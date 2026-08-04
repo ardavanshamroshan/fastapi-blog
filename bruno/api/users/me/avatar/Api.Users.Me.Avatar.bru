@@ -1,0 +1,17 @@
+meta {
+  name: Api.Users.Me.Avatar
+  type: http-request
+  seq: 1
+}
+
+http {
+  method: POST
+  url: {{baseUrl}}/api/users/me/avatar
+  body: multipartForm
+  auth: inherit
+}
+
+
+body:multipart-form {
+  file: 
+}

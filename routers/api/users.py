@@ -1,8 +1,13 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, UploadFile, status
 
-from app.providers.services import CurrentUser, get_post_service, get_user_service
+from app.providers.services import (
+    CurrentUser,
+    get_image_service,
+    get_post_service,
+    get_user_service,
+)
 from app.schemas.post import PostResponse
 from app.schemas.user import (
     UserCreate,
@@ -10,9 +15,9 @@ from app.schemas.user import (
     UserResponse,
     UserUpdate,
 )
+from app.services.image_service import ImageService
 from app.services.post_service import PostService
 from app.services.user_service import UserService
-from config.auth import oauth2_scheme
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -59,6 +64,31 @@ status_code: 200,
 @router.get(path="/me", response_model=UserResponse, name="api.users.me")
 async def me(user: CurrentUser):
     return user
+
+
+"""
+name: api.users.me.avatar,
+description: Upload the current user's profile image,
+path: /api/users/me/avatar,
+method: POST,
+response_model: UserResponse,
+status_code: 200,
+"""
+
+
+@router.post(
+    path="/me/avatar",
+    response_model=UserResponse,
+    name="api.users.me.avatar",
+)
+async def upload_avatar(
+    user: CurrentUser,
+    file: Annotated[UploadFile, File(...)],
+    image_service: Annotated[ImageService, Depends(get_image_service)],
+    user_service: Annotated[UserService, Depends(get_user_service)],
+):
+    filename = await image_service.save_avatar(file, user.id)
+    return await user_service.update_avatar(user, filename)
 
 
 """

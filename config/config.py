@@ -29,21 +29,57 @@ class Settings(BaseSettings):
     )
 
     app_name: str = Field(validation_alias='APP_NAME')
+
     secret_key: SecretStr = Field(validation_alias='SECRET_KEY')
-    algorithm: str = Field(validation_alias='ALGORITHM', default='HS256')
+
+    algorithm: str = Field(
+        validation_alias='ALGORITHM',
+        default='HS256',
+        description='Algorithm to use for JWT token'
+    )
+
     access_token_expire_minutes: int = Field(
-        validation_alias='ACCESS_TOKEN_EXPIRE_MINUTES', default=30)
+        validation_alias='ACCESS_TOKEN_EXPIRE_MINUTES',
+        default=30,
+        description='Access token expiration time in minutes'
+    )
+
     database_url: str = Field(
-        validation_alias='DATABASE_URL', default='sqlite:///./blog.db')
+        validation_alias='DATABASE_URL',
+        default='sqlite:///./blog.db',
+        description='Database URL'
+    )
+
     static_url_prefix: str = Field(
-        validation_alias='STATIC_URL_PREFIX', default='/static')
+        validation_alias='STATIC_URL_PREFIX',
+        default='/static',
+        description='Static URL prefix'
+    )
+
     storage_url_prefix: str = Field(
-        validation_alias='STORAGE_URL_PREFIX', default='/media')
+        validation_alias='STORAGE_URL_PREFIX',
+        default='/media',
+        description='Storage URL prefix'
+    )
+
     templates_dir: Path = Field(
-        validation_alias='TEMPLATES_DIR', default='templates')
-    static_dir: Path = Field(validation_alias='STATIC_DIR', default='static')
+        validation_alias='TEMPLATES_DIR',
+        default='templates',
+        description='Templates directory'
+    )
+
+    static_dir: Path = Field(
+        validation_alias='STATIC_DIR',
+        default='static',
+        description='Static directory'
+    )
+
     storage_dir: Path = Field(
-        validation_alias='STORAGE_DIR', default='storage')
+        validation_alias='STORAGE_DIR',
+        default='storage'
+    )
+
+    max_upload_size_bytes: int  = 5 * 1024 * 1024 # 5MB
 
 
 settings = Settings()
