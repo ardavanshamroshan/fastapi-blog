@@ -15,6 +15,7 @@ A minimal blog API with styled HTML pages, built while following the [FastAPI Fu
 | 9 | [Part 9](https://youtu.be/vqjZOyT4QRs?si=1cDeYpf-DUCGQEoa) | Interactive frontend, Fetch API, modal forms, create/edit/delete in browser |
 | 10 | [Part 10](https://youtu.be/Go4wYJJhR3k?si=hrDydQ-xCO8hMlPl) | Auth: Argon2 passwords, JWT API tokens, web sessions, login/register UI |
 | 11 | [Part 11](https://youtu.be/MY0TFMMm9B0?si=cRCeZns2Z9_J3WZO) | Authorization: `get_current_user`, ownership checks, Account/profile page |
+| 12 | [Part 12](https://youtu.be/AExumWjfbyo?si=SWN8VArwq3kKW9h5) | Profile uploads: `UploadFile`, Pillow, validation, `run_in_threadpool`, FormData |
 
 ---
 
@@ -4134,11 +4135,299 @@ templates/...                 # ownership-gated edit/delete buttons
 
 ---
 
+---
+
+# Part 12 — Profile Picture Uploads (`UploadFile` + Pillow)
+
+**Goals:** let users upload profile pictures with FastAPI `UploadFile`, validate type/size, process images with Pillow (resize/crop/EXIF), save safely under `storage/`, and serve them via `/media`. Cover `run_in_threadpool` for CPU work in async routes, UUID filenames, and frontend `FormData` / multipart forms with live preview.
+
+Video: [FastAPI Full Course — Part 12](https://youtu.be/AExumWjfbyo?si=SWN8VArwq3kKW9h5)
+
+> Matches this project’s `ImageService` + `POST /api/users/me/avatar` + web `/profile` upload.
+
+---
+
+## Concepts
+
+### Multipart vs JSON
+
+JSON bodies cannot carry binary files cleanly. Uploads use **`multipart/form-data`**:
+
+| Client | Server |
+|--------|--------|
+| `<form enctype="multipart/form-data">` | `UploadFile` + `File(...)` |
+| `FormData` + `fetch` | Same |
+
+### Why `run_in_threadpool`?
+
+Pillow is **CPU-bound** and sync. Inside `async def`, running Pillow directly **blocks the event loop**.
+
+```python
+# BAD — freezes other requests
+image = Image.open(...)
+image.save(...)
+
+# GOOD — offload to thread pool
+await run_in_threadpool(lambda: self.process_profile_image(content, user_id=user_id))
+```
+
+Async I/O (`await file.read()`) stays on the loop; heavy CPU work goes to a worker thread.
+
+### Secure filenames
+
+Never trust `file.filename` alone (path traversal, collisions).
+
+This project saves as:
+
+```text
+{user_id}_{uuid4().hex}.jpg
+```
+
+Always ends as JPEG after processing.
+
+---
+
+## Step 1 — Dependencies + settings
+
+```bash
+uv add pillow
+```
+
+`config/config.py`:
+
+```python
+max_upload_size_bytes: int = 5 * 1024 * 1024  # 5MB
+storage_dir: Path = ...   # e.g. storage/
+storage_url_prefix: str = "/media"
+```
+
+Mount in `create_app()` (already done):
+
+```python
+app.mount(settings.storage_url_prefix, StaticFiles(...), name="media")
+```
+
+Disk: `storage/profile_pics/` → URL: `/media/profile_pics/<filename>`.
+
+---
+
+## Step 2 — `ImageService` (`app/services/image_service.py`)
+
+```python
+class ImageService:
+    def __init__(self) -> None:
+        self.profile_pics_dir = settings.storage_dir / "profile_pics"
+
+    def process_profile_image(self, content: bytes, *, user_id: int) -> str:
+        with Image.open(BytesIO(content)) as original:
+            image = ImageOps.exif_transpose(original)      # fix phone orientation
+            image = ImageOps.fit(image, (300, 300), ...)   # center crop + resize
+            if image.mode != "RGB":
+                image = image.convert("RGB")
+            filename = f"{user_id}_{uuid4().hex}.jpg"
+            image.save(self.profile_pics_dir / filename, "JPEG", quality=85, optimize=True)
+        return filename
+
+    def delete_profile_image(self, filename: str | None) -> bool: ...
+
+    async def save_avatar(self, file: UploadFile, user_id: int) -> str:
+        # validate → read → size check → run_in_threadpool(process...)
+```
+
+### Validation layer (`save_avatar`)
+
+| Check | Fail |
+|-------|------|
+| Missing filename | **400** `No image selected` |
+| `content_type` not jpg/png/webp | **400** |
+| Empty body | **400** |
+| `len(content) > max_upload_size_bytes` | **413** |
+| Pillow cannot open | **400** `Invalid image file` |
+
+Allowed types:
+
+```python
+ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+```
+
+DI: `get_image_service()` in `app/providers/services.py`.
+
+---
+
+## Step 3 — Persist filename on the user
+
+`User.image_file` stores **filename only**. Display via property:
+
+```python
+@property
+def image_path(self) -> str:
+    if self.image_file:
+        return f"/media/profile_pics/{self.image_file}"
+    return "/static/profile_pics/default.jpg"
+```
+
+`UserService.update_avatar(user, filename)` → update DB, delete **old** file from disk.
+
+`UserRepository.update` must write `image_file` (otherwise avatar never sticks).
+
+---
+
+## Step 4 — API route
+
+`POST /api/users/me/avatar` (auth required):
+
+```python
+@router.post("/me/avatar", response_model=UserResponse, name="api.users.me.avatar")
+async def upload_avatar(
+    user: CurrentUser,
+    file: Annotated[UploadFile, File(...)],
+    image_service: Annotated[ImageService, Depends(get_image_service)],
+    user_service: Annotated[UserService, Depends(get_user_service)],
+):
+    filename = await image_service.save_avatar(file, user.id)
+    return await user_service.update_avatar(user, filename)
+```
+
+Register **`/me/avatar` before `/{user_id}`** so `"me"` is not parsed as an int path param.
+
+### curl
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/users/me/avatar \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@./photo.png"
+```
+
+---
+
+## Step 5 — Web profile form (multipart)
+
+`POST /profile` with `SessionUser`:
+
+```python
+async def update_profile(
+    ...,
+    image_file: UploadFile | None = File(None),
+    image_service: Annotated[ImageService, Depends(get_image_service)],
+):
+    filename = None
+    if image_file is not None and image_file.filename:
+        filename = await image_service.save_avatar(image_file, user.id)
+    await user_service.update_profile(user, data, image_file=filename)
+    return RedirectResponse(url="/profile", status_code=303)
+```
+
+Template form **must** set:
+
+```html
+<form method="post" action="..." enctype="multipart/form-data">
+  <input type="file" name="image_file" accept="image/*" />
+  ...
+</form>
+```
+
+Without `enctype="multipart/form-data"`, the file never arrives.
+
+---
+
+## Step 6 — Frontend preview + FormData
+
+### Live preview (this project — Alpine)
+
+```html
+<input
+  type="file"
+  name="image_file"
+  accept="image/*"
+  @change="
+    const file = $event.target.files?.[0];
+    if (file) previewUrl = URL.createObjectURL(file);
+  "
+/>
+<img :src="previewUrl" />
+```
+
+`URL.createObjectURL` = local preview before upload. No server round-trip.
+
+### Fetch + FormData (API clients / JS)
+
+```js
+const form = new FormData();
+form.append("file", fileInput.files[0]);  // field name must match File(...)
+
+const res = await fetch("/api/users/me/avatar", {
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}` },
+  // Do NOT set Content-Type manually — browser sets multipart boundary
+  body: form,
+});
+```
+
+**Gotcha:** setting `Content-Type: multipart/form-data` yourself drops the boundary → broken uploads.
+
+Display after upload: use `user.image_path` from JSON / template (`/media/profile_pics/...`).
+
+---
+
+## Flow
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Route
+    participant I as ImageService
+    participant TP as Thread pool
+    participant D as Disk
+    participant DB as DB
+
+    C->>R: multipart file
+    R->>I: save_avatar(file, user_id)
+    I->>I: validate type/size
+    I->>I: await file.read()
+    I->>TP: process_profile_image (Pillow)
+    TP->>D: write {user_id}_{uuid}.jpg
+    TP-->>I: filename
+    I-->>R: filename
+    R->>DB: user.image_file = filename
+    R-->>C: UserResponse (image_path)
+```
+
+---
+
+## Files (Part 12)
+
+```
+app/services/image_service.py   # validate + Pillow + threadpool + delete
+app/providers/services.py       # get_image_service → UserService
+app/services/user_service.py    # update_avatar / delete old file
+app/repositories/user_repository.py  # persist image_file
+routers/api/users.py            # POST /me/avatar
+routers/web.py                  # POST /profile (+ optional file)
+templates/components/profile_modal.html  # multipart + preview
+storage/profile_pics/           # on-disk avatars (.gitkeep)
+static/profile_pics/default.jpg # fallback
+```
+
+---
+
+## What we learned (Part 12)
+
+- Use **`UploadFile` / `File(...)`** for multipart uploads
+- Validate **content type**, emptiness, and **max size** (413)
+- Process with **Pillow**: EXIF transpose, fit 300×300, RGB JPEG
+- Offload CPU work with **`run_in_threadpool`**
+- Generate safe names with **`user_id` + UUID**
+- Serve files from **`storage/`** under **`/media`**
+- HTML needs **`enctype="multipart/form-data"`**; JS uses **`FormData`**
+- Preview with **`URL.createObjectURL`** before upload
+- Replace avatar → update DB → delete previous file
+
+---
+
 ## What's next (later parts)
 
 The full course continues with:
 
-- File uploads (profile pictures → polish / validation)
 - Background tasks (email)
 - Alembic migrations (schema versioning)
 - Roles / admin scopes (optional)
@@ -4158,9 +4447,12 @@ The full course continues with:
 - [FastAPI Full Course — Part 9 (YouTube)](https://youtu.be/vqjZOyT4QRs?si=1cDeYpf-DUCGQEoa)
 - [FastAPI Full Course — Part 10 (YouTube)](https://youtu.be/Go4wYJJhR3k?si=hrDydQ-xCO8hMlPl)
 - [FastAPI Full Course — Part 11 (YouTube)](https://youtu.be/MY0TFMMm9B0?si=cRCeZns2Z9_J3WZO)
+- [FastAPI Full Course — Part 12 (YouTube)](https://youtu.be/AExumWjfbyo?si=SWN8VArwq3kKW9h5)
+- [FastAPI — Request Files](https://fastapi.tiangolo.com/tutorial/request-files/)
+- [Starlette — `run_in_threadpool`](https://www.starlette.io/concurrency/)
+- [Pillow documentation](https://pillow.readthedocs.io/)
+- [MDN — FormData](https://developer.mozilla.org/en-US/docs/Web/API/FormData)
+- [MDN — URL.createObjectURL](https://developer.mozilla.org/en-US/docs/Web/API/URL/createObjectURL_static)
 - [FastAPI — Security / Dependencies](https://fastapi.tiangolo.com/tutorial/security/)
-- [FastAPI — OAuth2 with Password](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)
-- [PyJWT](https://pyjwt.readthedocs.io/)
-- [Starlette SessionMiddleware](https://www.starlette.io/middleware/#sessionmiddleware)
 - [Jinja2 documentation](https://jinja.palletsprojects.com/)
 - [Tailwind CSS documentation](https://tailwindcss.com/docs)
