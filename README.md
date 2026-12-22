@@ -1,14 +1,47 @@
-# Blog — FastAPI Tutorial
+<div align="center">
+  <img src=".github/readme/banner.png" alt="FastAPI Blog" width="100%">
+</div>
+
+# FastAPI Blog
 
 A minimal blog API with styled HTML pages, built while following the [FastAPI Full Course](https://youtu.be/7AMjmCTumuo?si=1KWXniowqB-o05Mz) on YouTube.
 
 [Read the full course notes](docs/course-notes.md) · [Application code](app) · [Routes](routers)
 
+## Trace a post from the browser to the database
+
+Start with the [web routes](routers/web.py) and the [posts API](routers/api/posts.py). Compare how each returns a post. Then follow the [service](app/services/post_service.py), [repository](app/repositories/post_repository.py) and [model](app/models/post.py).
+
+You can list the route declarations with Python’s standard library without importing the application. Run this from the repository root.
+
+```bash
+python3 - <<'PYTHON'
+import ast
+from pathlib import Path
+
+for path in map(Path, ("routers/web.py", "routers/api/posts.py")):
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for route in node.decorator_list:
+                print(path, node.name, ast.unparse(route))
+PYTHON
+```
+
+Compare the decorators for a page and a JSON endpoint. Check the router prefixes in the application before treating a decorator path as the full URL.
+
 ## Local development
 
-The project targets Python 3.14+ with uv and expects a sibling `../pydd` checkout in [pyproject.toml](pyproject.toml). Check that the local distribution name matches the configured dependency before syncing. The published web debugger is called [pydd-web](https://pypi.org/project/pydd-web/).
+The project uses Python 3.14+ and uv. The current [project configuration](pyproject.toml) expects a distribution named `pydd` in a sibling `../pydd` checkout. The current web debugger is distributed as [pydd-web](https://pypi.org/project/pydd-web/), with the import name `pydd`. A fresh clone can fail dependency resolution until those names match.
 
-After configuring the local dependencies, use `uv sync` and `uv run fastapi dev main.py`. Individual lesson snippets reflect earlier stages of the course.
+For a local setup using the published package, change the dependency entry to `"pydd-web"` and remove the `pydd` path override from `[tool.uv.sources]` in your working copy. Keep the Python imports unchanged. Then run the following.
+
+```bash
+uv sync
+uv run fastapi dev main.py
+```
+
+The lesson snippets reflect successive stages of the course. [main.py](main.py) is the current entry point.
 
 ## Lesson index
 
